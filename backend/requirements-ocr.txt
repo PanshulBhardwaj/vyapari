@@ -1,0 +1,3 @@
+# Optional: needed to process scanned PDFs and photos (digital PDFs work without it).
+paddlepaddle>=3.0
+paddleocr>=3.0

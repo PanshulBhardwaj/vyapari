@@ -1,0 +1,37 @@
+# Local full stack: docker compose up --build  ->  http://localhost:8080
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: vyapar, POSTGRES_PASSWORD: vyapar, POSTGRES_DB: vyaparai }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U vyapar"], interval: 5s, retries: 10 }
+  redis:
+    image: redis:7-alpine
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://vyapar:vyapar@db:5432/vyaparai
+      REDIS_URL: redis://redis:6379/0
+      USE_CELERY: "true"
+      STORAGE_LOCAL_DIR: /app/storage_private
+    volumes: [docs:/app/storage_private]
+    depends_on: { db: { condition: service_healthy }, redis: { condition: service_started } }
+  worker:
+    build: ./backend
+    env_file: ./backend/.env
+    command: celery -A app.jobs.celery_app worker --loglevel=info --concurrency=2
+    environment:
+      DATABASE_URL: postgresql+psycopg://vyapar:vyapar@db:5432/vyaparai
+      REDIS_URL: redis://redis:6379/0
+      USE_CELERY: "true"
+      STORAGE_LOCAL_DIR: /app/storage_private
+    volumes: [docs:/app/storage_private]
+    depends_on: [api]
+  web:
+    build: ./frontend
+    ports: ["8080:80"]
+    depends_on: [api]
+volumes:
+  pgdata:
+  docs:
