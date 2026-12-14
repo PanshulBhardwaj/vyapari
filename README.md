@@ -65,9 +65,12 @@ Set `LLM_PROVIDER` to `gemini` (default), `openai`, `anthropic`, `ollama` or `ru
 cd backend
 pytest -q                                 # 58 tests: GST engine, end-to-end flow, 15-item security suite, ML, reconciliation
 python -m scripts.evaluate --n 120        # writes docs/EVALUATION_RESULTS.md (synthetic, labelled)
+python -m scripts.evaluate_real --dir ..\real_invoices --truth ..\real_invoices\ground_truth.csv   # your hand-labelled real invoices -> docs/EVALUATION_REAL.md
 cd ..\frontend; npm run build             # type-check + production build
 ```
 Tests use the `vyaparai_test` database. It is wiped and re-migrated on every run. Set `TEST_DATABASE_URL` to change it.
+
+Label real invoices with `real_invoices_template.csv` (one row per file; leave a cell empty if the value isn't printed). The `real_invoices/` folder is git-ignored because it holds business data.
 
 ## Configuration
 Every variable is documented in `backend/.env.example`. For production, set `APP_ENV=production`, a random `JWT_SECRET`, `COOKIE_SECURE=true`, `REQUIRE_EMAIL_VERIFICATION=true`, an email provider, S3 storage, `USE_CELERY=true`, and ClamAV. Then read the open issues in `docs/SECURITY_TESTS.md`.
@@ -75,5 +78,12 @@ Every variable is documented in `backend/.env.example`. For production, set `APP
 ## API
 Interactive docs are at http://localhost:8000/api/docs, and the static spec is `docs/openapi.json`. Every tenant endpoint takes `Authorization: Bearer <token>` and `X-Org-Id: <organisation id>`. Lists are paginated. Errors look like `{"detail": ..., "errors": [{field, message}]}`.
 
+## Account and data features
+- **Two-factor sign-in:** Profile & security → Set up two-factor sign-in. Works with Google Authenticator, Microsoft Authenticator or Authy; 10 single-use recovery codes.
+- **Email:** set `EMAIL_BACKEND=smtp` and the `SMTP_*` values in `backend/.env` (Gmail needs an app password). With `console`, links are printed in the backend terminal.
+- **Data and privacy:** Settings → export everything as a zip, set how long uploaded files are kept, or delete the organisation. Run `python -m scripts.retention` daily (Windows Task Scheduler) to apply the retention setting.
+- **Tally:** Invoices → Tally XML exports confirmed invoices as purchase vouchers. In Tally Prime: Gateway of Tally → Import → Transactions. Set your ledger names under Settings → Tally export.
+- **Voice:** the mic button on the AI Assistant page (Chrome or Edge) and "Read answers aloud". English (India) or Hindi follows the language selector.
+
 ## What is not built yet
-Voice input and output, WhatsApp intake, GST portal / Tally / Zoho integrations, subscription billing (only the signed-webhook boundary exists), real email sending, MFA and data-retention tooling. See `docs/ARCHITECTURE.md` → *Status against the spec*.
+WhatsApp intake, Zoho Books, subscription billing (only the signed-webhook boundary exists) and live GST portal access (needs an authorised GST Suvidha Provider). See `docs/ARCHITECTURE.md` → *Status against the spec*.

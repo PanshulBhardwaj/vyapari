@@ -82,3 +82,14 @@ def test_parsers():
     assert parse_date("05-11-2026") == date(2026, 11, 5)
     assert parse_date("5 Nov 2026") == date(2026, 11, 5)
     assert normalize_invoice_number("INV/2026-0042") == normalize_invoice_number("inv 2026 0042") == "20260042"
+
+
+def test_hindi_voice_transcripts_route_to_the_right_query():
+    from app.services.assistant import detect_language, interpret
+
+    cases = {"इस महीने कितना जीएसटी पे किया": "gst_paid", "पिछले महीने सबसे ज्यादा खर्च किस वेंडर पर हुआ": "top_vendor",
+             "मेरा कितना पेमेंट बाकी है": "outstanding", "आने वाले पेमेंट कौन से हैं": "upcoming", "खर्चा क्यों बढ़ा": "expense_change",
+             "किन बिलों पर ध्यान देना है": "attention", "इस महीने कितना खर्चा हुआ": "spend"}
+    for q, tool in cases.items():
+        assert interpret(q)[0] == tool, q
+        assert detect_language(q, "auto") == "hi"

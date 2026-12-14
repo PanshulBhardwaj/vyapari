@@ -83,6 +83,15 @@ class User(Base):
     failed_login_count: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     preferred_language: Mapped[str] = mapped_column(String(10), default="en")
+    # Two-factor login (TOTP). Secrets are stored encrypted; recovery codes as SHA-256 hashes.
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    mfa_secret_enc: Mapped[str | None] = mapped_column(String(255))
+    mfa_pending_secret_enc: Mapped[str | None] = mapped_column(String(255))
+    mfa_last_counter: Mapped[int | None] = mapped_column(Integer)
+    mfa_recovery_hashes: Mapped[list | None] = mapped_column(JSONType)
+    mfa_failed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    mfa_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -258,6 +267,7 @@ class Document(Base):
     ocr_text: Mapped[str | None] = mapped_column(Text)
     ocr_engine: Mapped[str | None] = mapped_column(String(30))
     ocr_confidence: Mapped[float | None] = mapped_column(Numeric(5, 4))
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # file removed by retention policy
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

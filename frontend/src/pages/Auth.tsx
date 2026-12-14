@@ -9,7 +9,9 @@ import { Button, Callout, Field } from "../components/ui";
 type Mode = "login" | "register" | "forgot" | "reset" | "verify";
 
 export default function Auth({ mode }: { mode: Mode }) {
-  const { login, user, orgs, ready } = useAuth();
+  const { login, verifyMfa, user, orgs, ready } = useAuth();
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [code, setCode] = useState("");
   const nav = useNavigate();
   const loc = useLocation() as { state?: { from?: string } };
   const [params] = useSearchParams();
@@ -37,8 +39,11 @@ export default function Auth({ mode }: { mode: Mode }) {
     e.preventDefault();
     setBusy(true); setErr(null); setFields({});
     try {
-      if (mode === "login") {
-        await login(email, password);
+      if (mode === "login" && mfaToken) {
+        await verifyMfa(mfaToken, code.trim());
+      } else if (mode === "login") {
+        const challenge = await login(email, password);
+        if (challenge) { setMfaToken(challenge); setPassword(""); }
       } else if (mode === "register") {
         await api("/auth/register", { body: { name, email, password }, org: false });
         await login(email, password);
@@ -53,13 +58,14 @@ export default function Auth({ mode }: { mode: Mode }) {
     } catch (e) {
       setErr(errorText(e));
       if (e instanceof ApiError) setFields(e.fields);
+      if (e instanceof ApiError && mfaToken && e.message.startsWith("Sign-in expired")) { setMfaToken(null); setCode(""); }
     } finally {
       setBusy(false);
     }
   }
 
   const titles: Record<Mode, [string, string]> = {
-    login: ["Welcome back", "Sign in to your VyaparAI workspace."],
+    login: mfaToken ? ["Two-factor sign-in", "Open your authenticator app and enter the 6-digit code for VyaparAI."] : ["Welcome back", "Sign in to your VyaparAI workspace."],
     register: ["Create your account", "You'll set up your business or CA firm next."],
     forgot: ["Reset your password", "We'll email you a link that works for 30 minutes."],
     reset: ["Choose a new password", "At least 10 characters."],
@@ -77,6 +83,16 @@ export default function Auth({ mode }: { mode: Mode }) {
           <div className="mt-6 space-y-4"><Callout t="good">{done}</Callout><Link to="/login" className="block text-center text-sm text-cyan">Go to sign in</Link></div>
         ) : mode === "verify" ? (
           <div className="mt-6">{err ? <Callout t="bad">{err}</Callout> : <p className="text-sm text-ink-400">Verifying…</p>}</div>
+        ) : mode === "login" && mfaToken ? (
+          <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
+            {err && <Callout t="bad">{err}</Callout>}
+            <Field label="Code from your authenticator app" hint="Lost your phone? Enter one of your recovery codes instead.">
+              <input className="field font-mono tracking-[0.3em]" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code"
+                inputMode="text" autoFocus maxLength={20} aria-label="Two-factor code" />
+            </Field>
+            <Button type="submit" loading={busy} className="w-full" disabled={code.trim().length < 6}>Verify</Button>
+            <button type="button" className="w-full text-xs text-ink-400 hover:text-cyan" onClick={() => { setMfaToken(null); setCode(""); setErr(null); }}>Use a different account</button>
+          </form>
         ) : (
           <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
             {err && <Callout t="bad">{err}</Callout>}

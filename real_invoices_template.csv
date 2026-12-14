@@ -1,0 +1,2 @@
+file,vendor_gstin,buyer_gstin,invoice_number,invoice_date,taxable_value,cgst,sgst,igst,total
+example_shop_bill.jpg,27ABCDE1234F1Z5,,INV-102,2026-11-14,1000.00,90.00,90.00,,1180.00

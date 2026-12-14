@@ -176,9 +176,23 @@ def list_invoices(
 
 
 @router.get("/export")
-def export(request: Request, format: str = Query(default="csv", pattern="^(csv|xlsx)$"), ctx: OrgContext = Depends(require("export")),
+def export(request: Request, format: str = Query(default="csv", pattern="^(csv|xlsx|tally)$"), ctx: OrgContext = Depends(require("export")),
            db: Session = Depends(get_db), status: InvoiceStatus | None = None, date_from: date | None = None, date_to: date | None = None,
            q: str | None = Query(default=None, max_length=60)):
+    if format == "tally":
+        from app.services import tally
+
+        # Only confirmed invoices are accounting entries.
+        invs = db.scalars(_filtered(ctx, "confirmed", None, q, None, date_from, date_to, None).order_by(Invoice.invoice_date)).all()
+        xml, skipped = tally.build(invs, ctx.org.settings or {})
+        audit(db, "invoice.export", user_id=ctx.user.id, org_id=ctx.org_id, ip=client_ip(request),
+              details={"format": "tally", "vouchers": len(invs) - len(skipped), "skipped": len(skipped)})
+        db.commit()
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+        return Response(xml, media_type="application/xml", headers={
+            "Content-Disposition": f'attachment; filename="vyaparai-tally-purchases-{stamp}.xml"',
+            "X-Tally-Vouchers": str(len(invs) - len(skipped)), "X-Tally-Skipped": str(len(skipped)),
+            "Access-Control-Expose-Headers": "X-Tally-Vouchers, X-Tally-Skipped"})
     rows = db.scalars(_filtered(ctx, status and status.value, None, q, None, date_from, date_to, None).order_by(Invoice.invoice_date.desc().nulls_last())).all()
     header = ["Invoice number", "Invoice date", "Due date", "Vendor", "Vendor GSTIN", "Category", "Taxable value", "CGST", "SGST", "IGST",
               "Cess", "Total", "Status", "Validation", "Demo data"]
@@ -369,6 +383,8 @@ def document_link(invoice_id: uuid.UUID, ctx: OrgContext = Depends(require("invo
     doc = db.scalar(select(Document).where(Document.invoice_id == inv.id, Document.organization_id == ctx.org_id))
     if not doc:
         raise HTTPException(404, "Document not found")
+    if doc.purged_at:
+        raise HTTPException(410, "The original file was deleted under your organisation's document retention policy. The extracted data is kept.")
     token = create_file_token(doc.id, ctx.org_id, ctx.user.id)
     return {"url": f"/api/files/{token}", "expires_in": 300, "mime_type": doc.mime_type, "filename": doc.original_filename}
 
@@ -384,7 +400,7 @@ def download(token: str, db: Session = Depends(get_db)):
     ctx = resolve_org_access(db, user, org_id) if user else None
     doc = db.scalar(select(Document).where(Document.id == doc_id, Document.organization_id == org_id))
     # Re-check access at download time so revoked users/CAs lose access immediately.
-    if not ctx or not ctx.can("invoice:read") or not doc:
+    if not ctx or not ctx.can("invoice:read") or not doc or doc.purged_at:
         raise HTTPException(403, "Link expired or invalid")
     body = get_storage().get(doc.storage_key)
     return Response(body, media_type=doc.mime_type, headers={

@@ -35,13 +35,13 @@ export default function InvoiceList() {
   const { data, error, loading, reload } = useApi<any>(`/invoices?${qs}`);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
 
-  const exportAs = async (fmt: "csv" | "xlsx") => {
+  const exportAs = async (fmt: "csv" | "xlsx" | "tally") => {
     const e = new URLSearchParams({ format: fmt });
     if (status) e.set("status", status);
     if (dateFrom) e.set("date_from", dateFrom);
     if (dateTo) e.set("date_to", dateTo);
     if (params.get("q")) e.set("q", params.get("q")!);
-    try { await downloadFile(`/invoices/export?${e}`, `invoices.${fmt}`); } catch (err) { toast(errorText(err), "bad"); }
+    try { await downloadFile(`/invoices/export?${e}`, fmt === "tally" ? "tally-purchases.xml" : `invoices.${fmt}`); if (fmt === "tally") toast("Tally XML downloaded: confirmed invoices only. In Tally: Gateway › Import › Transactions.", "info"); } catch (err) { toast(errorText(err), "bad"); }
   };
   const SortBtn = ({ k, children }: { k: string; children: string }) => (
     <button onClick={() => { if (sort === k) set("order", order === "desc" ? "asc" : "desc"); else { const p = new URLSearchParams(params); p.set("sort", k); p.set("order", "desc"); setParams(p); } }}
@@ -53,7 +53,8 @@ export default function InvoiceList() {
       <PageHeader eyebrow="Invoices" title="Invoice history" sub={data ? `${data.total} invoice(s)` : " "}
         actions={<>
           {can("export") && <><Button variant="outline" size="sm" icon={<Download className="size-3.5" />} onClick={() => exportAs("csv")}>CSV</Button>
-            <Button variant="outline" size="sm" icon={<Download className="size-3.5" />} onClick={() => exportAs("xlsx")}>Excel</Button></>}
+            <Button variant="outline" size="sm" icon={<Download className="size-3.5" />} onClick={() => exportAs("xlsx")}>Excel</Button>
+            <Button variant="outline" size="sm" icon={<Download className="size-3.5" />} onClick={() => exportAs("tally")}>Tally XML</Button></>}
           {can("invoice:upload") && <Link to="/app/invoices/upload"><Button size="sm" icon={<Upload className="size-3.5" />}>Upload</Button></Link>}
         </>} />
       <Card className="mb-4 !p-3">

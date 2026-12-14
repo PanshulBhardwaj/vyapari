@@ -74,11 +74,41 @@ class ChangePasswordIn(Strict):
     new_password: str = Field(min_length=10, max_length=128)
 
 
+class MfaChallenge(BaseModel):
+    mfa_required: bool = True
+    mfa_token: str
+    expires_in: int
+
+
+class MfaVerifyIn(Strict):
+    mfa_token: str = Field(min_length=10, max_length=2000)
+    code: str = Field(min_length=6, max_length=20)
+
+
+class MfaCodeIn(Strict):
+    code: str = Field(min_length=6, max_length=20)
+
+
+class MfaDisableIn(Strict):
+    password: str = Field(min_length=1, max_length=128)
+    code: str = Field(min_length=6, max_length=20)
+
+
+class DeleteAccountIn(Strict):
+    password: str = Field(min_length=1, max_length=128)
+    confirm: Literal["DELETE"]
+
+
+class DeleteOrgIn(Strict):
+    confirm_name: str = Field(min_length=1, max_length=200)
+
+
 class UserOut(ORM):
     id: uuid.UUID
     name: str
     email: str
     email_verified: bool
+    mfa_enabled: bool = False
     is_platform_admin: bool
     preferred_language: str
     created_at: datetime

@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { Laptop, ScrollText, Trash2, UserPlus } from "lucide-react";
-import { api, errorText } from "../lib/api";
+import { Download, KeyRound, Laptop, ScrollText, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import QRCode from "qrcode";
+import { useNavigate } from "react-router-dom";
+import { api, downloadFile, errorText } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useApi } from "../lib/useApi";
 import { fmtDateTime, relTime, titleCase } from "../lib/format";
-import { Badge, Button, Callout, Card, CardTitle, EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusBadge, useToast } from "../components/ui";
+import { Badge, Button, Callout, Card, CardTitle, EmptyState, ErrorState, Field, Modal, PageHeader, Skeleton, StatusBadge, useToast } from "../components/ui";
 
 export default function Settings({ view }: { view: "org" | "profile" | "audit" }) {
   if (view === "profile") return <Profile />;
@@ -49,6 +51,8 @@ function OrgSettings() {
         </Card>
         {can("members:read") && org?.access === "member" && <Members />}
         {org?.business_type === "business" && org?.access === "member" && can("ca:manage") && <CAAccess />}
+        {org?.business_type === "business" && manage && <TallySettings />}
+        {manage && <DataPrivacy />}
       </div>
     </div>
   );
@@ -169,6 +173,7 @@ function Profile() {
             <Button disabled={!cur || pw.length < 10} onClick={async () => { try { await api("/auth/change-password", { body: { current_password: cur, new_password: pw }, org: false }); setCur(""); setPw(""); toast("Password changed", "good"); } catch (e) { toast(errorText(e), "bad"); } }}>Update password</Button>
           </div>
         </Card>
+        <TwoFactor />
         <Card className="lg:col-span-2">
           <CardTitle sub="Signed-in browsers. Revoke any you don't recognise.">Active sessions</CardTitle>
           <ul className="space-y-1">
@@ -181,8 +186,196 @@ function Profile() {
             ))}
           </ul>
         </Card>
+        <DeleteAccount />
       </div>
     </div>
+  );
+}
+
+function TwoFactor() {
+  const { user, reload } = useAuth();
+  const toast = useToast();
+  const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const start = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ secret: string; otpauth_uri: string }>("/auth/mfa/setup", { method: "POST", org: false });
+      setSetup({ secret: r.secret, qr: await QRCode.toDataURL(r.otpauth_uri, { margin: 1, width: 200 }) });
+    } catch (e) { toast(errorText(e), "bad"); } finally { setBusy(false); }
+  };
+  const enable = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ recovery_codes: string[] }>("/auth/mfa/enable", { body: { code: code.trim() }, org: false });
+      setCodes(r.recovery_codes); setSetup(null); setCode(""); await reload();
+    } catch (e) { toast(errorText(e), "bad"); } finally { setBusy(false); }
+  };
+  const disable = async () => {
+    setBusy(true);
+    try { await api("/auth/mfa/disable", { body: { password: pw, code: code.trim() }, org: false }); setPw(""); setCode(""); await reload(); toast("Two-factor sign-in turned off", "info"); }
+    catch (e) { toast(errorText(e), "bad"); } finally { setBusy(false); }
+  };
+  const regenerate = async () => {
+    setBusy(true);
+    try { const r = await api<{ recovery_codes: string[] }>("/auth/mfa/recovery-codes", { body: { code: code.trim() }, org: false }); setCodes(r.recovery_codes); setCode(""); }
+    catch (e) { toast(errorText(e), "bad"); } finally { setBusy(false); }
+  };
+  const saveCodes = () => {
+    const blob = new Blob([`VyaparAI recovery codes for ${user?.email}\nEach code works once.\n\n${codes?.join("\n")}\n`], { type: "text/plain" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "vyaparai-recovery-codes.txt"; a.click();
+  };
+  return (
+    <Card className="lg:col-span-2">
+      <CardTitle sub="A code from an authenticator app (Google Authenticator, Microsoft Authenticator, Authy) is needed at every sign-in."
+        action={user?.mfa_enabled ? <Badge t="good"><ShieldCheck className="size-3" />On</Badge> : <Badge>Off</Badge>}>Two-factor sign-in</CardTitle>
+      {codes && (
+        <Callout t="warn" className="mb-4">
+          <p className="font-medium">Save these recovery codes now. They are shown only once, and each works once if you lose your phone.</p>
+          <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 whitespace-nowrap font-mono text-sm sm:grid-cols-5">{codes.map((c) => <span key={c}>{c}</span>)}</div>
+          <div className="mt-3 flex gap-2"><Button size="sm" variant="outline" icon={<Download className="size-3.5" />} onClick={saveCodes}>Download</Button>
+            <Button size="sm" variant="ghost" onClick={() => setCodes(null)}>I have saved them</Button></div>
+        </Callout>
+      )}
+      {!user?.mfa_enabled && !setup && <Button icon={<KeyRound className="size-4" />} loading={busy} onClick={start}>Set up two-factor sign-in</Button>}
+      {setup && (
+        <div className="grid gap-5 sm:grid-cols-[200px_1fr]">
+          <img src={setup.qr} alt="QR code to add VyaparAI to your authenticator app" className="rounded-xl bg-white p-2" width={200} height={200} />
+          <div className="space-y-3">
+            <p className="text-sm text-ink-300">1. Scan the QR code with your authenticator app, or type this key:</p>
+            <code className="block break-all rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 font-mono text-sm text-cyan">{setup.secret}</code>
+            <Field label="2. Enter the 6-digit code it shows"><input className="field font-mono tracking-[0.3em]" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" /></Field>
+            <div className="flex gap-2"><Button disabled={code.trim().length !== 6} loading={busy} onClick={enable}>Turn on</Button><Button variant="ghost" onClick={() => setSetup(null)}>Cancel</Button></div>
+          </div>
+        </div>
+      )}
+      {user?.mfa_enabled && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Current code (or a recovery code)"><input className="field font-mono" maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" /></Field>
+          <Field label="Password (only to turn off)"><input className="field" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" /></Field>
+          <div className="flex items-end gap-2">
+            <Button variant="outline" disabled={code.trim().length !== 6} loading={busy} onClick={regenerate}>New recovery codes</Button>
+            <Button variant="danger" disabled={!pw || code.trim().length < 6} loading={busy} onClick={disable}>Turn off</Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function DeleteAccount() {
+  const { logout } = useAuth();
+  const toast = useToast();
+  const nav = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [pw, setPw] = useState("");
+  const [typed, setTyped] = useState("");
+  return (
+    <Card className="border-bad/20 lg:col-span-2">
+      <CardTitle sub="Removes your name, email and sign-in. Invoices you uploaded stay with the organisation, credited to “Deleted user”.">Delete account</CardTitle>
+      <Button variant="danger" icon={<Trash2 className="size-4" />} onClick={() => setOpen(true)}>Delete my account</Button>
+      <Modal open={open} onClose={() => setOpen(false)} title="Delete your account?">
+        <div className="space-y-3">
+          <Callout t="bad">This cannot be undone. If you are the only owner of an organisation, delete it or add another owner first.</Callout>
+          <Field label="Password"><input className="field" type="password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
+          <Field label="Type DELETE to confirm"><input className="field" value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
+          <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="danger" disabled={typed !== "DELETE" || !pw} onClick={async () => {
+              try { await api("/auth/me", { method: "DELETE", body: { password: pw, confirm: "DELETE" }, org: false }); await logout().catch(() => {}); nav("/"); }
+              catch (e) { toast(errorText(e), "bad"); }
+            }}>Delete account</Button></div>
+        </div>
+      </Modal>
+    </Card>
+  );
+}
+
+const TALLY_FIELDS: [string, string, string][] = [
+  ["tally_purchase_ledger", "Purchase ledger", "Purchase"], ["tally_cgst_ledger", "CGST ledger", "Input CGST"], ["tally_sgst_ledger", "SGST ledger", "Input SGST"],
+  ["tally_igst_ledger", "IGST ledger", "Input IGST"], ["tally_cess_ledger", "Cess ledger", "Input Cess"], ["tally_round_off_ledger", "Round-off ledger", "Round Off"],
+];
+
+function TallySettings() {
+  const { org, reload } = useAuth();
+  const toast = useToast();
+  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(TALLY_FIELDS.map(([k]) => [k, org?.settings?.[k] ?? ""])));
+  return (
+    <Card className="lg:col-span-2">
+      <CardTitle sub="Names of the ledgers in your Tally company. Vendor ledgers use the vendor name and must exist under Sundry Creditors.">Tally export</CardTitle>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {TALLY_FIELDS.map(([k, label, def]) => (
+          <Field key={k} label={label}><input className="field" placeholder={def} maxLength={100} value={vals[k]} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} /></Field>
+        ))}
+      </div>
+      <Button className="mt-4" onClick={async () => {
+        try {
+          const settings = Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, v.trim() || null]));
+          await api(`/organizations/${org!.id}`, { method: "PATCH", body: { settings }, org: false }); await reload(); toast("Tally ledgers saved", "good");
+        } catch (e) { toast(errorText(e), "bad"); }
+      }}>Save ledgers</Button>
+    </Card>
+  );
+}
+
+function DataPrivacy() {
+  const { org, reload, orgs, selectOrg } = useAuth();
+  const toast = useToast();
+  const nav = useNavigate();
+  const [months, setMonths] = useState<string>(String(org?.settings?.document_retention_months ?? ""));
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Card className="lg:col-span-2">
+      <CardTitle sub="Designed with India’s Digital Personal Data Protection Act in mind. Get legal advice before commercial use.">Data and privacy</CardTitle>
+      <div className="grid gap-5 lg:grid-cols-3">
+        <div className="space-y-2">
+          <Field label="Keep uploaded invoice files for" hint="Older files are deleted daily. The extracted invoice data stays, as accounting records must.">
+            <select className="field" value={months} onChange={(e) => setMonths(e.target.value)}>
+              <option value="">Forever</option>
+              {[12, 24, 36, 60, 72, 96].map((m) => <option key={m} value={m}>{m / 12} year{m > 12 ? "s" : ""}</option>)}
+            </select>
+          </Field>
+          <Button size="sm" onClick={async () => {
+            try { await api(`/organizations/${org!.id}`, { method: "PATCH", body: { settings: { document_retention_months: months ? Number(months) : null } }, org: false }); await reload(); toast("Retention saved", "good"); }
+            catch (e) { toast(errorText(e), "bad"); }
+          }}>Save retention</Button>
+        </div>
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-ink-300">Export everything</p>
+          <p className="text-xs text-ink-500">A zip with every record as JSON plus the original files.</p>
+          <Button size="sm" variant="outline" icon={<Download className="size-3.5" />} loading={busy} onClick={async () => {
+            setBusy(true);
+            try { await downloadFile(`/organizations/${org!.id}/export`, "vyaparai-export.zip"); } catch (e) { toast(errorText(e), "bad"); } finally { setBusy(false); }
+          }}>Download export</Button>
+        </div>
+        {(org?.role === "org_owner" || org?.role === "ca_admin") && (
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-ink-300">Delete this organisation</p>
+            <p className="text-xs text-ink-500">Deletes all invoices, vendors and stored files for everyone.</p>
+            <Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => setOpen(true)}>Delete organisation</Button>
+          </div>
+        )}
+      </div>
+      <Modal open={open} onClose={() => setOpen(false)} title={`Delete ${org?.name}?`}>
+        <div className="space-y-3">
+          <Callout t="bad">This permanently deletes every invoice, vendor, reconciliation and stored file in this organisation. Download an export first if you may need them.</Callout>
+          <Field label="Type the organisation name to confirm"><input className="field" value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
+          <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="danger" disabled={typed !== org?.name} onClick={async () => {
+              try {
+                await api(`/organizations/${org!.id}`, { method: "DELETE", body: { confirm_name: typed }, org: false });
+                const next = orgs.find((o) => o.id !== org!.id);
+                if (next) selectOrg(next.id);
+                await reload(); setOpen(false); nav(next ? "/app" : "/onboarding");
+              } catch (e) { toast(errorText(e), "bad"); }
+            }}>Delete permanently</Button></div>
+        </div>
+      </Modal>
+    </Card>
   );
 }
 
@@ -201,13 +394,13 @@ function Audit() {
       ) : (
         <Card className="!p-0 overflow-x-auto">
           <table className="w-full min-w-[760px] text-sm">
-            <thead className="bg-ink-850/70 text-left text-xs text-ink-400"><tr><th className="px-4 py-3 font-normal">When</th><th className="font-normal">Who</th><th className="font-normal">Action</th><th className="font-normal">Details</th><th className="px-4 font-normal">IP</th></tr></thead>
+            <thead className="bg-ink-850/70 text-left text-xs text-ink-400"><tr><th className="px-4 py-3 font-normal">When</th><th className="px-3 font-normal">Who</th><th className="px-3 font-normal">Action</th><th className="px-3 font-normal">Details</th><th className="px-4 font-normal">IP</th></tr></thead>
             <tbody>{data.map((a) => (
               <tr key={a.id} className="border-t border-ink-750 align-top">
                 <td className="whitespace-nowrap px-4 py-2.5 text-xs text-ink-400">{fmtDateTime(a.created_at)}</td>
-                <td className="py-2.5 text-ink-200">{a.user ?? "system"}</td>
-                <td className="py-2.5"><code className="font-mono text-xs text-cyan">{a.action}</code></td>
-                <td className="max-w-md truncate py-2.5 font-mono text-[11px] text-ink-400" title={JSON.stringify(a.details)}>{Object.keys(a.details ?? {}).length ? JSON.stringify(a.details) : "—"}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-ink-200">{a.user ?? "system"}</td>
+                <td className="whitespace-nowrap px-3 py-2.5"><code className="font-mono text-xs text-cyan">{a.action}</code></td>
+                <td className="max-w-md truncate px-3 py-2.5 font-mono text-[11px] text-ink-400" title={JSON.stringify(a.details)}>{Object.keys(a.details ?? {}).length ? JSON.stringify(a.details) : "—"}</td>
                 <td className="px-4 py-2.5 font-mono text-[11px] text-ink-500">{a.ip_address}</td>
               </tr>
             ))}</tbody>

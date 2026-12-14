@@ -51,7 +51,7 @@ export async function api<T = any>(path: string, opts: Opts = {}, retried = fals
     body = JSON.stringify(opts.body);
   }
   const res = await fetch(`/api${path}`, { method: opts.method ?? (body ? "POST" : "GET"), headers, body, credentials: "same-origin" });
-  if (res.status === 401 && !retried && !path.startsWith("/auth/login") && !path.startsWith("/auth/refresh")) {
+  if (res.status === 401 && !retried && !path.startsWith("/auth/login") && !path.startsWith("/auth/refresh") && !path.startsWith("/auth/mfa/verify")) {
     if (await refreshSession()) return api<T>(path, opts, true);
     onUnauthorized?.();
   }

@@ -42,7 +42,7 @@ def detect_period(q: str) -> str | None:
         return "last_30_days"
     if re.search(r"quarter|timahi|तिमाही", s):
         return "this_quarter"
-    if re.search(r"this year|financial year|\bfy\b|is saal|iss saal|इस साल|साल", s):
+    if re.search(r"this year|financial year|\bfy\b|is saal|iss saal|इस साल|साल|वित्त वर्ष", s):
         return "this_year"
     if re.search(r"all time|total ever|ab tak|अब तक|overall", s):
         return "all_time"
@@ -52,13 +52,16 @@ def detect_period(q: str) -> str | None:
 
 
 RULES = [
-    ("expense_change", r"\bwhy\b|increase|went up|go up|badh|badha|kyun|kyon|kyu\b|क्यों|बढ़"),
-    ("attention", r"attention|need.*review|pending review|problem|issue|dhyan|duplicate|anomal|unusual|flag|ध्यान|गड़बड़"),
-    ("upcoming", r"upcoming|due soon|next (week|month)|aane wale|aane waale|agle|आने वाले|अगले|payments? due"),
-    ("outstanding", r"outstanding|payable|owe|unpaid|baki|baaki|bakaya|udhaar|udhar|बकाया|बाकी"),
-    ("gst_paid", r"\bgst\b|\btax\b|cgst|sgst|igst|जीएसटी|टैक्स"),
-    ("top_vendor", r"(vendor|supplier|party|विक्रेता).*(highest|most|top|biggest|sabse|zyada|jyada|सबसे)|(highest|most|top|biggest|sabse|सबसे).*(vendor|supplier|party|विक्रेता)"),
-    ("spend", r"spend|spent|expense|kharch|kharcha|purchase|kitna.*(diya|lagaya)|खर्च|ख़र्च"),
+    # Devanagari variants matter for voice input: Chrome's hi-IN recogniser writes Hindi and many English
+    # loanwords (वेंडर, पेमेंट, जीएसटी) in Devanagari.
+    ("expense_change", r"\bwhy\b|increase|went up|go up|badh|badha|kyun|kyon|kyu\b|क्यों|क्यूं|बढ़|बढा|बढ़ा"),
+    ("attention", r"attention|need.*review|pending review|problem|issue|dhyan|duplicate|anomal|unusual|flag|ध्यान|गड़बड़|गड़बड़|समस्या|डुप्लीकेट|रिव्यू|चेक"),
+    ("upcoming", r"upcoming|due soon|next (week|month)|aane wale|aane waale|agle|आने वाले|आने वाली|अगले|ड्यू|payments? due"),
+    ("outstanding", r"outstanding|payable|owe|unpaid|baki|baaki|bakaya|udhaar|udhar|बकाया|बाकी|बाक़ी|उधार|देना है|देने हैं|पेंडिंग"),
+    ("gst_paid", r"\bgst\b|\btax\b|cgst|sgst|igst|जीएसटी|जी एस टी|टैक्स"),
+    ("top_vendor", r"(vendor|supplier|party|विक्रेता|वेंडर|सप्लायर|पार्टी).*(highest|most|top|biggest|sabse|zyada|jyada|सबसे|ज्यादा|ज़्यादा)|"
+                   r"(highest|most|top|biggest|sabse|सबसे).*(vendor|supplier|party|विक्रेता|वेंडर|सप्लायर|पार्टी)"),
+    ("spend", r"spend|spent|expense|kharch|kharcha|purchase|kitna.*(diya|lagaya)|खर्च|ख़र्च|खर्चा|ख़र्चा|खरीद|कितना.*(दिया|लगाया|गया)"),
 ]
 
 

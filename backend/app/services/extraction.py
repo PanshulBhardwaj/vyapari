@@ -238,9 +238,12 @@ FIELDS = ["vendor_name", "vendor_gstin", "buyer_gstin", "place_of_supply", "invo
 CRITICAL = {"vendor_gstin", "invoice_number", "invoice_date", "taxable_value", "total"}
 
 
-def _appears_in(text: str, value) -> bool:
+def _appears_in(text: str, value, field: str | None = None) -> bool:
     if value is None:
         return False
+    if field == "place_of_supply":
+        # A bare 2-digit code also occurs inside every GSTIN; require it next to a place-of-supply label.
+        return bool(re.search(rf"(place\s*of\s*supply|\bpos\b)[^\n]{{0,40}}\b{re.escape(str(value))}\b", text, re.I))
     if isinstance(value, Decimal):
         t = text.replace(",", "")
         return f"{value:.2f}" in t or (value == value.to_integral() and str(int(value)) in t)
@@ -262,9 +265,14 @@ def score_fields(ex: ExtractedInvoice, ocr_text: str, ocr_confidence: float) -> 
         if v is None:
             out[f] = (0.0, "low") if f in CRITICAL else (0.0, "n/a")
             continue
-        c = float(ex.field_confidence.get(f, 0.75))
+        # Self-reported model confidence is capped: models routinely report 1.0 for guesses.
+        c = min(float(ex.field_confidence.get(f, 0.75)), 0.92)
         c *= 0.5 + 0.5 * float(ocr_confidence)
-        c += 0.1 if _appears_in(ocr_text, v) else -0.25
+        if _appears_in(ocr_text, v, f):
+            c += 0.08
+        else:
+            # Not literally on the page = inferred or computed by the model: never "high".
+            c = min(c - 0.25, 0.70)
         if f == "vendor_gstin" and "GST-001" in failed:
             c = min(c, 0.3)
         if f == "buyer_gstin" and "GST-002" in failed:
@@ -273,7 +281,7 @@ def score_fields(ex: ExtractedInvoice, ocr_text: str, ocr_confidence: float) -> 
             c = min(c, 0.55)
         if f == "invoice_date" and isinstance(v, date) and (v > date.today() or v.year < 2017):
             c = min(c, 0.5)
-        c = max(0.0, min(1.0, c))
+        c = max(0.0, min(0.98, c))  # never report certainty
         out[f] = (round(c, 4), "high" if c >= HIGH else "medium" if c >= MEDIUM else "low")
     items_conf = 0.0
     if ex.items:

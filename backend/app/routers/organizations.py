@@ -9,11 +9,25 @@ from app.db import get_db
 from app.deps import OrgContext, audit, client_ip, get_current_user, require, resolve_org_access
 from app.models import BusinessType, CAClientRelationship, Membership, Organization, Role, User
 from app.permissions import ASSIGNABLE_ROLES, ROLE_PERMISSIONS
-from app.schemas import CAGrantIn, CARelOut, MemberIn, MemberOut, MemberUpdate, MyOrgOut, OrgIn, OrgOut, OrgUpdate
+from app.schemas import DeleteOrgIn, CAGrantIn, CARelOut, MemberIn, MemberOut, MemberUpdate, MyOrgOut, OrgIn, OrgOut, OrgUpdate
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 
-ALLOWED_SETTINGS = {"default_currency", "fiscal_year_start_month", "opening_cash_balance", "review_threshold", "categories"}
+ALLOWED_SETTINGS = {"default_currency", "fiscal_year_start_month", "opening_cash_balance", "review_threshold", "categories",
+                    "document_retention_months", "tally_purchase_ledger", "tally_cgst_ledger", "tally_sgst_ledger", "tally_igst_ledger",
+                    "tally_cess_ledger", "tally_round_off_ledger"}
+TALLY_KEYS = {k for k in ALLOWED_SETTINGS if k.startswith("tally_")}
+
+
+def _check_setting(key, value):
+    if value is None:
+        return
+    if key == "document_retention_months" and not (isinstance(value, int) and 1 <= value <= 120):
+        raise HTTPException(422, "Document retention must be a whole number of months from 1 to 120")
+    if key in TALLY_KEYS and not (isinstance(value, str) and 0 < len(value) <= 100 and not any(c in value for c in "<>&")):
+        raise HTTPException(422, "Tally ledger names must be 1–100 characters without < > &")
+    if key == "opening_cash_balance" and not isinstance(value, (int, float)):
+        raise HTTPException(422, "Opening cash balance must be a number")
 
 
 def _org_out(org: Organization, role: str, perms: set[str], access="member") -> MyOrgOut:
@@ -81,6 +95,8 @@ def update_org(org_id: uuid.UUID, body: OrgUpdate, request: Request, user: User 
         unknown = set(body.settings) - ALLOWED_SETTINGS
         if unknown:
             raise HTTPException(422, f"Unknown settings: {', '.join(sorted(unknown))}")
+        for k, v in body.settings.items():
+            _check_setting(k, v)
         ctx.org.settings = {**(ctx.org.settings or {}), **body.settings}
     audit(db, "org.update", user_id=user.id, org_id=org_id, entity_type="organization", entity_id=org_id, ip=client_ip(request),
           details={"fields": [k for k, v in body.model_dump(exclude_none=True).items()]})
@@ -195,3 +211,38 @@ def revoke_ca(org_id: uuid.UUID, rel_id: uuid.UUID, request: Request, user: User
     audit(db, "ca.revoke", user_id=user.id, org_id=org_id, entity_type="ca_relationship", entity_id=rel.id, ip=client_ip(request))
     db.commit()
     return rel
+
+
+# ---------------------------------------------------------------- data export and deletion
+@router.get("/{org_id}/export")
+def export_org(org_id: uuid.UUID, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Everything VyaparAI holds for the organisation, as a zip: one JSON file per table plus the original documents."""
+    from fastapi.responses import Response
+
+    from app.services.data_controls import build_export
+
+    ctx = _path_ctx(org_id, user, db, "settings:manage")
+    if ctx.via_ca:
+        raise HTTPException(403, "Only the organisation itself can export its data")
+    data = build_export(db, ctx.org)
+    audit(db, "org.export", user_id=user.id, org_id=org_id, ip=client_ip(request), details={"bytes": len(data)})
+    db.commit()
+    name = "".join(c if c.isalnum() else "-" for c in ctx.org.name)[:40].strip("-") or "organisation"
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="vyaparai-{name}-export.zip"'})
+
+
+@router.delete("/{org_id}")
+def delete_org(org_id: uuid.UUID, body: DeleteOrgIn, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Permanently delete the organisation, its records and its stored files. The append-only audit
+    trail keeps a record that the deletion happened (no document contents)."""
+    from app.services.data_controls import delete_organisation
+
+    ctx = _path_ctx(org_id, user, db)
+    if ctx.via_ca or ctx.role not in ("org_owner", "ca_admin"):
+        raise HTTPException(403, "Only an owner can delete the organisation")
+    if body.confirm_name.strip() != ctx.org.name:
+        raise HTTPException(422, "Type the organisation's exact name to confirm")
+    counts = delete_organisation(db, ctx.org)
+    audit(db, "org.deleted", user_id=user.id, org_id=org_id, ip=client_ip(request), details=counts)
+    db.commit()
+    return {"deleted": True, **counts}

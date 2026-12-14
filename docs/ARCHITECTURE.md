@@ -65,7 +65,9 @@ Every tenant table carries `organization_id`; every query filters by the context
 ## Status against the spec
 **Implemented and tested**: all P0 items; P1 anomaly detection, vendor intelligence, forecasting, grounded assistant, health score, Hindi/Hinglish text; GSTR-2B import + reconciliation with human review; CA workspaces; audit; 15-item security suite; evaluation harness; Docker.
 
-**Not yet implemented**: voice input/output; WhatsApp intake; GST portal, Tally, Zoho integrations; subscription billing (only the signed-webhook boundary exists); real email provider; MFA; data-retention tooling; CI pipeline.
+**Added after the MVP**: two-factor sign-in (TOTP), SMTP email, data export/deletion/retention, voice input/output (browser speech APIs), Tally Prime XML export.
+
+**Not yet implemented**: WhatsApp intake; Zoho Books; live GST portal access (needs a GSP); subscription billing (only the signed-webhook boundary exists); CI pipeline.
 
 ## Report outline mapping
 Problem statement & objectives → README + this file · Literature/technology review → write-up (PaddleOCR, LLM structured outputs, Isolation Forest, rolling-origin evaluation) · Architecture & methodology → this file · Dataset → `backend/scripts/demo_invoices.py` (synthetic, labelled) · Implementation → code · Evaluation & results → `docs/EVALUATION_RESULTS.md`, `docs/SECURITY_TESTS.md` · Limitations & future scope → "Not yet implemented" above and the "Not yet measured" section of the evaluation.

@@ -56,6 +56,21 @@ class Settings(BaseSettings):
     llm_timeout_seconds: int = 60
     ocr_engine: str = "auto"  # auto | paddle | pdftext
 
+    # Email: "console" prints to the server log (dev); "smtp" sends for real
+    email_backend: str = "console"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_starttls: bool = True
+    smtp_use_ssl: bool = False
+    email_from: str = "VyaparAI <no-reply@localhost>"
+    app_base_url: str = "http://localhost:5173"
+
+    # Two-factor login. If unset, a key is derived from JWT_SECRET (rotate both together).
+    mfa_encryption_key: str | None = None
+    mfa_issuer: str = "VyaparAI"
+
     # Billing webhook (P2 integration boundary)
     billing_webhook_secret: str | None = None
 

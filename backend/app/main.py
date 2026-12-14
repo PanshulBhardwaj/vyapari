@@ -68,6 +68,28 @@ for r in (auth.router, auth.security_router, organizations.router, invoices.rout
     app.include_router(r, prefix=P)
 
 
+@app.on_event("startup")
+def recover_interrupted_jobs():
+    """In-process jobs die when the dev server restarts (e.g. --reload). Re-queue anything left mid-way.
+    With Celery, unfinished tasks are redelivered by the broker instead (acks_late)."""
+    if settings.use_celery or settings.app_env == "test":
+        return
+    try:
+        from app.db import SessionLocal
+        from app.jobs import enqueue_invoice
+        from app.models import InvoiceStatus
+
+        db = SessionLocal()
+        ids = [str(i) for i in db.scalars(select(Invoice.id).where(Invoice.status.in_([InvoiceStatus.uploaded, InvoiceStatus.processing]))).all()]
+        db.close()
+        for i in ids:
+            enqueue_invoice(i)
+        if ids:
+            log.info("Re-queued %d interrupted invoice job(s)", len(ids))
+    except Exception:
+        log.exception("Could not recover interrupted jobs")
+
+
 @app.get(f"{P}/health")
 def health():
     return {"status": "ok", "llm_provider": active_provider(), "demo_mode": settings.demo_mode}

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, refreshSession, setAccessToken, setOrgId, setUnauthorizedHandler } from "./api";
 
-export type User = { id: string; name: string; email: string; email_verified: boolean; is_platform_admin: boolean; preferred_language: string };
+export type User = { id: string; name: string; email: string; email_verified: boolean; mfa_enabled: boolean; is_platform_admin: boolean; preferred_language: string };
 export type Org = {
   id: string; name: string; gstin: string | null; state_code: string | null; business_type: "business" | "ca_firm";
   settings: Record<string, any>; role: string; access: "member" | "ca_client"; permissions: string[];
@@ -13,7 +13,9 @@ type AuthState = {
   orgs: Org[];
   org: Org | null;
   can: (perm: string) => boolean;
-  login: (email: string, password: string) => Promise<void>;
+  /** Resolves to an MFA challenge token when a second factor is needed, else null (signed in). */
+  login: (email: string, password: string) => Promise<string | null>;
+  verifyMfa: (token: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
   selectOrg: (id: string) => void;
   reload: () => Promise<void>;
@@ -59,7 +61,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [reload, clear]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const r = await api<{ access_token: string }>("/auth/login", { body: { email, password }, org: false });
+    const r = await api<{ access_token?: string; mfa_required?: boolean; mfa_token?: string }>("/auth/login", { body: { email, password }, org: false });
+    if (r.mfa_required && r.mfa_token) return r.mfa_token;
+    setAccessToken(r.access_token!);
+    await reload();
+    return null;
+  }, [reload]);
+
+  const verifyMfa = useCallback(async (token: string, code: string) => {
+    const r = await api<{ access_token: string }>("/auth/mfa/verify", { body: { mfa_token: token, code }, org: false });
     setAccessToken(r.access_token);
     await reload();
   }, [reload]);
@@ -77,7 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const org = useMemo(() => orgs.find((o) => o.id === orgIdState) ?? null, [orgs, orgIdState]);
   const can = useCallback((p: string) => !!org?.permissions.includes(p), [org]);
 
-  return <Ctx.Provider value={{ ready, user, orgs, org, can, login, logout, selectOrg, reload }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ ready, user, orgs, org, can, login, verifyMfa, logout, selectOrg, reload }}>{children}</Ctx.Provider>;
 }
 
 export function useAuth() {

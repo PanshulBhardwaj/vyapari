@@ -27,11 +27,11 @@ Run: `cd backend && pytest tests/test_security.py -v` (against an isolated Postg
 
 ## Open issues / not yet production-ready
 
-1. **Email delivery** is a development stub (links are printed to the server log). Wire SMTP/SES in `app/services/email.py`; set `REQUIRE_EMAIL_VERIFICATION=true`.
+1. **Email delivery** works over SMTP (`EMAIL_BACKEND=smtp`); the default `console` backend only prints links. Set `REQUIRE_EMAIL_VERIFICATION=true` in production.
 2. **Malware scanning** runs structural checks only unless `CLAMAV_HOST` points at a clamd instance.
 3. **Encryption at rest** depends on deployment: use encrypted RDS/EBS volumes and S3 SSE (the S3 adapter sets `AES256`). Local storage is `0600` files in a `0700` folder only.
 4. **Rate limiting** uses Redis when reachable, else per-process memory (not shared across workers).
 5. **Dependency scanning** is not automated yet: add `pip-audit` and `npm audit` to CI.
-6. **No MFA/OTP login** yet (the spec's OTP limits are implemented for reset/verification tokens and password login).
-7. **Data retention/deletion** controls and a DPDP-aligned privacy notice are not built; legal review is required before commercial use.
+6. **Two-factor sign-in** (TOTP + single-use recovery codes, encrypted secrets, replay protection, lockout after 5 wrong codes) is optional per user; it is not yet enforceable per organisation.
+7. **Data controls**: organisation export (zip), organisation deletion, account erasure (anonymised) and a document-retention purge (`python -m scripts.retention`, run daily) exist. A privacy notice and legal review are still needed before commercial use.
 8. **CSP** is set in the nginx config for the production build; the Vite dev server does not send it.

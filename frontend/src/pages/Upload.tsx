@@ -56,7 +56,10 @@ export default function Upload() {
           clearInterval(t);
           patch(key, { phase: s.stage === "failed" ? "error" : "done", error: s.error ?? undefined });
         }
-      } catch (e) { clearInterval(t); patch(key, { phase: "error", error: errorText(e) }); }
+      } catch (e) {
+        // Transient failures (e.g. the dev server restarting) should not end tracking; a 404 means the invoice is gone.
+        if ((e as any)?.status === 404) { clearInterval(t); patch(key, { phase: "error", error: errorText(e) }); }
+      }
     }, 1200);
     timers.current.push(t);
   }, []);

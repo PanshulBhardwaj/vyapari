@@ -7,6 +7,10 @@ import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from "lucide-r
 export function Card({ className, children, as: As = "section", interactive = false, ...rest }:
   { className?: string; children: ReactNode; as?: any; interactive?: boolean } & Record<string, any>) {
   const ref = useRef<HTMLElement>(null);
+  // Grid placement classes belong on the outer wrapper, which is the actual grid item.
+  const parts = (className ?? "").split(/\s+/);
+  const span = parts.filter((c) => /(^|:)(col|row)-span-/.test(c)).join(" ");
+  const inner = parts.filter((c) => !/(^|:)(col|row)-span-/.test(c)).join(" ");
   const onMove = (e: React.MouseEvent) => {
     const el = ref.current;
     if (!el) return;
@@ -15,8 +19,9 @@ export function Card({ className, children, as: As = "section", interactive = fa
     el.style.setProperty("--my", `${e.clientY - r.top}px`);
   };
   return (
-    <motion.div whileHover={interactive ? { y: -2 } : undefined} transition={{ type: "spring", stiffness: 400, damping: 30 }} className={clsx(className?.includes("h-full") && "h-full")}>
-      <As ref={ref} onMouseMove={onMove} className={clsx("glow-card surface rounded-2xl border border-ink-700/80 p-5", className)} {...rest}>
+    <motion.div whileHover={interactive ? { y: -2 } : undefined} transition={{ type: "spring", stiffness: 400, damping: 30 }}
+      className={clsx(className?.includes("h-full") && "h-full", span)}>
+      <As ref={ref} onMouseMove={onMove} className={clsx("glow-card surface rounded-2xl border border-ink-700/80 p-5", inner)} {...rest}>
         {children}
       </As>
     </motion.div>

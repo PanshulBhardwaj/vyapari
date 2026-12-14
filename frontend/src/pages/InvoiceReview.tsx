@@ -31,13 +31,20 @@ export default function InvoiceReview() {
 
 function Processing({ id, onDone }: { id: string; onDone: () => void }) {
   const [s, setS] = useState<any>(null);
+  const toast = useToast();
   useEffect(() => {
     const t = setInterval(async () => {
       try {
         const st = await api<any>(`/invoices/${id}/processing-status`);
         setS(st);
-        if (st.stage === "done" || st.stage === "failed") { clearInterval(t); onDone(); }
-      } catch { clearInterval(t); }
+        if (st.stage === "done" || st.stage === "failed") {
+          clearInterval(t);
+          if (st.stage === "done") toast(st.llm_provider === "rules"
+            ? "Reprocessed with the built-in rule-based reader. The same file gives the same result; add an LLM API key in backend/.env for a different reading."
+            : `Reprocessed with ${st.llm_provider}.`, "info");
+          onDone();
+        }
+      } catch { /* backend restarting: keep polling, it re-queues interrupted jobs on startup */ }
     }, 1000);
     return () => clearInterval(t);
   }, [id, onDone]);
@@ -162,7 +169,7 @@ function ReviewBody({ inv, setInv, reload }: { inv: any; setInv: (d: any) => voi
         sub={<span className="flex flex-wrap items-center gap-2"><StatusBadge s={inv.status} /><span>GST check:</span><StatusBadge s={inv.validation_status} />
           {inv.is_demo && <Badge t="blue">synthetic demo</Badge>}<span className="text-ink-500">{inv.document?.filename}</span></span>}
         actions={<>
-          {canEdit && <Button variant="outline" size="sm" icon={<RefreshCw className="size-3.5" />} loading={busy === "reprocess"} onClick={() => act("reprocess", {}, "Reprocessing started")}>Reprocess</Button>}
+          {canEdit && <Button variant="outline" size="sm" icon={<RefreshCw className="size-3.5" />} loading={busy === "reprocess"} onClick={() => { if (window.confirm("Read the file again? This replaces the current field values, including any corrections you have made.")) act("reprocess", {}, "Reprocessing started"); }}>Reprocess</Button>}
           {canEdit && <Button variant="danger" size="sm" icon={<XCircle className="size-3.5" />} onClick={() => setRejectOpen(true)}>Reject</Button>}
           {canEdit && <Button variant="outline" size="sm" icon={<Save className="size-3.5" />} disabled={!dirty} loading={busy === "save"} onClick={save}>Save corrections</Button>}
           {canEdit && can("invoice:confirm") && <Button size="sm" icon={<CheckCircle2 className="size-3.5" />} loading={busy === "confirm"} onClick={() => confirm()}>Confirm invoice</Button>}
@@ -380,3 +387,4 @@ function PaymentModal({ open, onClose, inv, onSaved }: { open: boolean; onClose:
     </Modal>
   );
 }
+

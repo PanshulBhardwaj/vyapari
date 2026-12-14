@@ -4,3 +4,6 @@ dist/
 __pycache__/
 .pytest_cache/
 storage_private/
+real_invoices/
+backend/check_gemini.py
+backend/requeue.py

@@ -27,7 +27,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     except (jwt.PyJWTError, ValueError, KeyError):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
     user = db.get(User, user_id)
-    if not user:
+    if not user or user.deleted_at:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
     return user
 

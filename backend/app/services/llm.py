@@ -15,7 +15,7 @@ from app.config import get_settings
 log = logging.getLogger("vyaparai.llm")
 
 DEFAULT_MODELS = {
-    "gemini": "gemini-2.5-flash",
+    "gemini": "gemini-3.5-flash-lite",
     "openai": "gpt-4o-mini",
     "anthropic": "claude-haiku-5-5",
     "ollama": "qwen2.5:7b-instruct",
@@ -99,5 +99,6 @@ def complete_json(system: str, user: str, schema: dict) -> tuple[dict, str]:
         return _extract_json(text), f"{provider}:{model}"
     except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
         # Do not log the response body: it may contain invoice contents.
-        log.warning("LLM call failed (%s): %s", provider, type(e).__name__)
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        log.warning("LLM call failed (%s): %s %s", provider, type(e).__name__, status or "")
         raise LLMUnavailable(f"{provider} call failed") from e
